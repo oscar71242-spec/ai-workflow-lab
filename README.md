@@ -14,6 +14,10 @@ calculateSelection({ included: 20, selected: 23, extraPrice: 100 });
 
 任何輸入不是 0 以上的整數時，會拋出錯誤。
 
+## 共用協作紀錄
+
+多個 AI 交接任務用的虛構紀錄與規則，見 [docs/collaboration](docs/collaboration/README.md)。
+
 ## 執行測試
 
 需要 Node.js 22 以上，不需安裝任何套件：
