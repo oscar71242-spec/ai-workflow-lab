@@ -1,0 +1,29 @@
+{
+  "taskId": "DEMO-001",
+  "fictional": true,
+  "version": 1,
+  "previousHash": null,
+  "specVersion": 1,
+  "status": "planned",
+  "assignee": "coordinator",
+  "execution": "simulated",
+  "summary": "虛構專案「紙飛機商店」：新增滿 5 架免運的提示文字",
+  "approval": null,
+  "pr": null,
+  "commit": null,
+  "tests": {
+    "result": "unknown",
+    "commit": null,
+    "evidence": null
+  },
+  "review": {
+    "result": "unknown",
+    "commit": null,
+    "evidence": null
+  },
+  "merge": null,
+  "externalNotes": [],
+  "nextStep": "協調者整理規格，送請擁有者核准",
+  "updatedBy": "coordinator",
+  "updatedAt": "2026-01-01T00:00:00Z"
+}
