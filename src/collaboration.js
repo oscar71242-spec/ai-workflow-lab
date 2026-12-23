@@ -27,6 +27,7 @@ const RESULTS = {
 
 const TASK_ID = /^[A-Z]+-\d+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
+const GITHUB_LINK = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(issues|pull|commit|actions)\/\S+$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
@@ -41,10 +42,19 @@ function hashRecord(record) {
   return crypto.createHash('sha256').update(JSON.stringify(record)).digest('hex');
 }
 
-function validateOwnerEvidence(value, label) {
+// 只檢查格式，讓人能點開核對；不會連線確認內容是否屬實
+function validateEvidence(record, evidence, label) {
+  check(isText(evidence), `${label}缺少證據`);
+  check(
+    record.execution !== 'actual' || GITHUB_LINK.test(evidence),
+    `${label}的證據必須是可核對的 GitHub 連結`,
+  );
+}
+
+function validateOwnerEvidence(record, value, label) {
   check(isObject(value), `缺少${label}`);
   check(value.role === 'owner', `${label}只能來自擁有者`);
-  check(isText(value.evidence), `${label}缺少證據`);
+  validateEvidence(record, value.evidence, label);
 }
 
 function validateResult(record, field) {
@@ -54,7 +64,7 @@ function validateResult(record, field) {
     check(value.commit === null && value.evidence === null, `${field} 結果未知時不得附 commit 或證據`);
     return;
   }
-  check(isText(value.evidence), `${field} 缺少證據`);
+  validateEvidence(record, value.evidence, `${field} 結果`);
   check(record.commit !== null && value.commit === record.commit, `${field} 結果不屬於目前的 commit`);
 }
 
@@ -85,7 +95,7 @@ function validateRecord(record) {
   if (BEFORE_APPROVAL.includes(record.status)) {
     check(record.approval === null, '尚未核准的狀態不得附核准紀錄');
   } else {
-    validateOwnerEvidence(record.approval, '開工核准');
+    validateOwnerEvidence(record, record.approval, '開工核准');
     check(record.approval.specVersion === record.specVersion, '開工核准不屬於目前的規格版本');
   }
 
@@ -101,7 +111,7 @@ function validateRecord(record) {
   }
   if (record.status === 'done') {
     check(record.execution === 'actual', '模擬紀錄不得標為已完成');
-    validateOwnerEvidence(record.merge, '合併紀錄');
+    validateOwnerEvidence(record, record.merge, '合併紀錄');
     check(COMMIT.test(record.merge.commit), '合併紀錄缺少合併 commit');
   } else {
     check(record.merge === null, '只有已完成的任務可以有合併紀錄');
@@ -123,7 +133,13 @@ function validateHistory(history) {
     const previous = history[index - 1];
     check(record.taskId === previous.taskId, '同一份紀錄的任務 ID 必須相同');
     check(record.previousHash === hashRecord(previous), `v${previous.version} 的內容已被改動`);
+    check(record.execution === previous.execution, 'simulated 與 actual 不得切換，須另建任務');
     check(record.specVersion >= previous.specVersion, '規格版本不得倒退');
+    // summary 就是規格內容
+    check(
+      record.summary === previous.summary || record.specVersion > previous.specVersion,
+      '規格內容（summary）改變時必須提升規格版本',
+    );
     check(Date.parse(record.updatedAt) >= Date.parse(previous.updatedAt), '更新時間不得倒退');
     check(
       TRANSITIONS[previous.status].includes(record.status) ||
@@ -136,6 +152,22 @@ function validateHistory(history) {
         '已記錄的核准不得改寫，須退回 awaiting_approval 重新核准',
       );
     }
+    check(
+      record.specVersion === previous.specVersion || BEFORE_APPROVAL.includes(record.status),
+      '規格改版後必須退回 awaiting_approval 重新核准',
+    );
+    check(
+      !record.approval ||
+        history
+          .slice(0, index)
+          .every(
+            ({ approval }) =>
+              !approval ||
+              approval.specVersion === record.approval.specVersion ||
+              approval.evidence !== record.approval.evidence,
+          ),
+      '不得沿用舊規格的核准證據',
+    );
   });
   return history;
 }
@@ -169,13 +201,26 @@ function loadHistory(recordsDir, taskId) {
   return history;
 }
 
-/** 只寫入最新一版；檔案已存在時會失敗，不會覆蓋舊版。 */
+/** 只追加最新一版；先核對磁碟上的舊版與傳入的紀錄一致，否則不寫入。 */
 function saveLatest(recordsDir, history) {
   validateHistory(history);
   const latest = history[history.length - 1];
   const dir = path.join(recordsDir, latest.taskId);
+  const saved = fs.existsSync(dir) ? loadHistory(recordsDir, latest.taskId) : [];
+  check(
+    saved.length === history.length - 1,
+    `磁碟上已有 ${saved.length} 版，無法寫入 v${latest.version}，請重新讀取`,
+  );
+  saved.forEach((record, index) => {
+    check(
+      hashRecord(record) === hashRecord(history[index]),
+      `v${record.version} 與磁碟上的紀錄不一致，請重新讀取`,
+    );
+  });
+
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `v${latest.version}.json`);
+  // wx：核對後若有人搶先寫入同一版，這裡會失敗而不是覆蓋
   fs.writeFileSync(file, `${JSON.stringify(latest, null, 2)}\n`, { flag: 'wx' });
   return file;
 }
