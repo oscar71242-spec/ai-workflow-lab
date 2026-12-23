@@ -1,0 +1,11 @@
+{
+  "name": "ai-workflow-lab",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
